@@ -1,0 +1,88 @@
+import os
+import telebot
+import sqlite3
+from telebot import types
+
+# Загрузка токена из переменной окружения
+TOKEN = os.getenv('BOT_TOKEN')
+bot = telebot.TeleBot(TOKEN)
+
+name = None
+
+
+@bot.message_handler(commands=['start'])
+def start(message):
+    conn = sqlite3.connect('users.db')
+    cur = conn.cursor()
+
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT,
+            pass TEXT
+        )
+    ''')
+    conn.commit()
+    cur.close()
+    conn.close()
+
+    bot.send_message(
+        message.chat.id,
+        'Добро пожаловать! Пройдите регистрацию в боте. Введите ваше имя'
+    )
+    bot.register_next_step_handler(message, user_name)
+
+
+def user_name(message):
+    global name
+    name = message.text.strip()
+    bot.send_message(message.chat.id, 'Отлично!\nВаше имя принято.\nВведите пароль')
+    bot.register_next_step_handler(message, user_pass)
+
+
+def user_pass(message):
+    password = message.text.strip()
+    global name
+
+    conn = sqlite3.connect('users.db')
+    cur = conn.cursor()
+
+    # Безопасный параметризованный запрос (защита от SQL-инъекций)
+    cur.execute('INSERT INTO users (name, pass) VALUES (?, ?)', (name, password))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton('Список пользователей', callback_data='users'))
+    bot.send_message(
+        message.chat.id,
+        'Вы зарегистрированы!',
+        reply_markup=markup
+    )
+
+
+@bot.callback_query_handler(func=lambda call: True)
+def callback(call):
+    conn = sqlite3.connect('users.db')
+    cur = conn.cursor()
+
+    cur.execute('SELECT * FROM users')
+    users = cur.fetchall()
+
+    if users:
+        info = ''
+        for el in users:
+            info += f'Имя: {el[1]}, пароль: {el[2]}\n'
+    else:
+        info = 'Пока нет зарегистрированных пользователей'
+
+    cur.close()
+    conn.close()
+
+    bot.send_message(call.message.chat.id, info)
+
+
+if __name__ == '__main__':
+    print('Бот запущен...')
+    bot.polling(none_stop=True)
